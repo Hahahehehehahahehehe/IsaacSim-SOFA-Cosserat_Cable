@@ -1,0 +1,25 @@
+@echo off
+setlocal
+
+set "ROOT=D:\Labworks\Project_Issac"
+set "HOST_DIR=%ROOT%\minimal_sofa_host"
+set "BUILD_DIR=%HOST_DIR%\build"
+set "SOFA_PREFIX=%ROOT%\sofa-master\.pixi\envs\minimal"
+
+call "D:\Work apps\Microsoft Visual Studio\VC\Auxiliary\Build\vcvars64.bat"
+if errorlevel 1 exit /b %errorlevel%
+
+set "PATH=%SOFA_PREFIX%\bin;%SOFA_PREFIX%\Library\bin;%PATH%"
+
+"%SOFA_PREFIX%\Library\bin\cmake.exe" ^
+  -G Ninja ^
+  -S "%HOST_DIR%" ^
+  -B "%BUILD_DIR%" ^
+  -DCMAKE_BUILD_TYPE=Release ^
+  -DCMAKE_PREFIX_PATH="%SOFA_PREFIX%"
+if errorlevel 1 exit /b %errorlevel%
+
+"%SOFA_PREFIX%\Library\bin\cmake.exe" --build "%BUILD_DIR%" --config Release
+if errorlevel 1 exit /b %errorlevel%
+
+echo minimal_sofa_host build completed.

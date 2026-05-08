@@ -1,0 +1,19 @@
+[package]
+version = "0.1.0"
+category = "Simulation"
+title = "SOFA Bridge"
+description = "Prototype bridge for stepping SOFA alongside Isaac Sim physics."
+authors = ["Project Issac"]
+repository = ""
+keywords = ["isaacsim", "sofa", "fem", "soft-body"]
+readme = "docs/README.md"
+writeTarget.kit = true
+
+[dependencies]
+"omni.kit.uiapp" = {}
+"omni.physx" = {}
+"omni.timeline" = {}
+"omni.usd" = {}
+
+[[python.module]]
+name = "omni.sofa.bridge"

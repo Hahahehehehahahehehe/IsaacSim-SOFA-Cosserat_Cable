@@ -1,0 +1,45 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+.venv-*/
+
+# Isaac Sim venv (pip install; do not commit — many GB)
+.venv-isaacsim/
+
+# --- Local build outputs (colleagues rebuild per README) ---
+minimal_sofa_host/build/
+sofa_bridge_backend/build/
+**/CMakeFiles/
+**/CMakeCache.txt
+**/cmake_install.cmake
+**/*.obj
+**/*.pdb
+**/*.ilk
+**/*.exp
+**/*.lib
+**/x64/
+**/Release/
+**/Debug/
+
+# --- SOFA: Pixi env + install tree (very large; rebuild with build_sofa_minimal_vs2026.bat) ---
+sofa-master/.pixi/
+
+# --- Generated scenes / exports (regenerate with tools/*preset*.py) ---
+generated_scenes/*.usda
+generated_scenes/*.log
+generated_scenes/benchmark_*.scn
+
+# --- Logs ---
+*.log
+isaacsim_install.log
+torch_cuda_install.log
+
+# --- IDE / OS ---
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+Desktop.ini

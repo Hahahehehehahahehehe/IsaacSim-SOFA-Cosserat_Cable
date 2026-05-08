@@ -1,0 +1,16 @@
+# vtk DataFile Version 2.0
+Minimal imported tetra mesh for SOFA bridge verification
+ASCII
+DATASET UNSTRUCTURED_GRID
+POINTS 5 float
+0 0 0
+1 0 0
+0 1 0
+0 0 1
+1 1 1
+CELLS 2 10
+4 0 1 2 3
+4 1 2 3 4
+CELL_TYPES 2
+10
+10

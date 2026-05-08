@@ -1,0 +1,22 @@
+<?xml version="1.0" ?>
+<Node name="root" gravity="0 -9.81 0" dt="0.01">
+    <RequiredPlugin pluginName="Sofa.Component.AnimationLoop" />
+    <RequiredPlugin pluginName="Sofa.Component.Constraint.Projective" />
+    <RequiredPlugin pluginName="Sofa.Component.IO.Mesh" />
+    <RequiredPlugin pluginName="Sofa.Component.LinearSolver.Iterative" />
+    <RequiredPlugin pluginName="Sofa.Component.Mass" />
+    <RequiredPlugin pluginName="Sofa.Component.ODESolver.Backward" />
+    <RequiredPlugin pluginName="Sofa.Component.SolidMechanics.FEM.Elastic" />
+    <RequiredPlugin pluginName="Sofa.Component.StateContainer" />
+    <RequiredPlugin pluginName="Sofa.Component.Topology.Container.Dynamic" />
+
+    <DefaultAnimationLoop />
+    <EulerImplicitSolver name="odeSolver" />
+    <CGLinearSolver name="linearSolver" iterations="50" tolerance="1e-5" threshold="1e-5" />
+    <MeshVTKLoader name="meshLoader" filename="assets/soft_meshes/imported_tetra.vtk" />
+    <TetrahedronSetTopologyContainer name="topology" src="@meshLoader" />
+    <MechanicalObject name="state" template="Vec3" src="@meshLoader" />
+    <UniformMass name="mass" totalMass="1" />
+    <TetrahedronFEMForceField name="fem" youngModulus="1000" poissonRatio="0.3" />
+    <FixedProjectiveConstraint name="fixed" indices="0" />
+</Node>

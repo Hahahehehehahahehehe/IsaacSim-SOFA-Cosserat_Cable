@@ -1,0 +1,36 @@
+<?xml version="1.0" ?>
+<Node name="root" gravity="0 -9.81 0" dt="0.01">
+    <RequiredPlugin pluginName="Sofa.Component.AnimationLoop" />
+    <RequiredPlugin pluginName="Sofa.Component.Collision.Detection.Algorithm" />
+    <RequiredPlugin pluginName="Sofa.Component.Collision.Detection.Intersection" />
+    <RequiredPlugin pluginName="Sofa.Component.Collision.Geometry" />
+    <RequiredPlugin pluginName="Sofa.Component.Collision.Response.Contact" />
+    <RequiredPlugin pluginName="Sofa.Component.IO.Mesh" />
+    <RequiredPlugin pluginName="Sofa.Component.LinearSolver.Iterative" />
+    <RequiredPlugin pluginName="Sofa.Component.Mass" />
+    <RequiredPlugin pluginName="Sofa.Component.ODESolver.Backward" />
+    <RequiredPlugin pluginName="Sofa.Component.SolidMechanics.FEM.Elastic" />
+    <RequiredPlugin pluginName="Sofa.Component.StateContainer" />
+    <RequiredPlugin pluginName="Sofa.Component.Topology.Container.Dynamic" />
+
+    <DefaultAnimationLoop />
+    <CollisionPipeline verbose="0" />
+    <BruteForceBroadPhase />
+    <BVHNarrowPhase />
+    <CollisionResponse response="PenalityContactForceField" />
+    <MinProximityIntersection alarmDistance="0.14" contactDistance="0.04" />
+
+    <EulerImplicitSolver name="odeSolver" rayleighStiffness="0.04" rayleighMass="0.08" />
+    <CGLinearSolver name="linearSolver" iterations="100" tolerance="1e-5" threshold="1e-5" />
+    <MeshVTKLoader name="meshLoader" filename="assets/soft_meshes/imported_soft_block.vtk" />
+    <TetrahedronSetTopologyContainer name="topology" src="@meshLoader" />
+    <MechanicalObject name="state" template="Vec3" src="@meshLoader" />
+    <UniformMass name="mass" totalMass="0.8" />
+    <TetrahedronFEMForceField name="fem" youngModulus="550" poissonRatio="0.35" />
+    <SphereCollisionModel name="softPointContactProxy" radius="0.042" contactStiffness="2500" />
+
+    <Node name="ContactProxy">
+        <MechanicalObject name="proxyState" template="Vec3" position="1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2 1 0.2 0.2" />
+        <SphereCollisionModel name="proxySphere" radius="0.06" simulated="0" moving="1" contactStiffness="2500" />
+    </Node>
+</Node>
