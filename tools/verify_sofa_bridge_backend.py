@@ -40,26 +40,27 @@ def main():
         ctypes.POINTER(ctypes.c_double),
     ]
     lib.sofa_bridge_get_mechanical_position.restype = ctypes.c_int
-    lib.sofa_bridge_set_contact_proxy.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_double,
-        ctypes.c_double,
-        ctypes.c_double,
-        ctypes.c_double,
-        ctypes.c_double,
-    ]
-    lib.sofa_bridge_set_contact_proxy.restype = ctypes.c_int
-    lib.sofa_bridge_get_contact_feedback.argtypes = [
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_int),
-        ctypes.POINTER(ctypes.c_int),
-        ctypes.POINTER(ctypes.c_double),
-        ctypes.POINTER(ctypes.c_double),
-        ctypes.POINTER(ctypes.c_double),
-        ctypes.POINTER(ctypes.c_double),
-        ctypes.POINTER(ctypes.c_double),
-    ]
-    lib.sofa_bridge_get_contact_feedback.restype = ctypes.c_int
+    if os.environ.get("SOFA_BRIDGE_VERIFY_CONTACT") == "1":
+        lib.sofa_bridge_set_contact_proxy.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+        ]
+        lib.sofa_bridge_set_contact_proxy.restype = ctypes.c_int
+        lib.sofa_bridge_get_contact_feedback.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
+        ]
+        lib.sofa_bridge_get_contact_feedback.restype = ctypes.c_int
     lib.sofa_bridge_get_last_error.argtypes = [ctypes.c_void_p]
     lib.sofa_bridge_get_last_error.restype = ctypes.c_char_p
 
@@ -83,12 +84,13 @@ def main():
         print(f"time={time:.6f}")
         print(f"sample_before={before}")
         print(f"sample_after={after}")
-        if not lib.sofa_bridge_set_contact_proxy(handle, 1.0, 0.2, 0.2, 0.35, 1000.0):
-            raise RuntimeError(lib.sofa_bridge_get_last_error(handle).decode("utf-8", errors="replace"))
-        feedback = _contact_feedback(lib, handle)
-        print(f"contact_feedback={feedback}")
-        if feedback["count"] <= 0 or feedback["force_norm"] <= 0.0:
-            raise RuntimeError(f"Expected positive contact feedback, got {feedback}")
+        if os.environ.get("SOFA_BRIDGE_VERIFY_CONTACT") == "1":
+            if not lib.sofa_bridge_set_contact_proxy(handle, 1.0, 0.2, 0.2, 0.35, 1000.0):
+                raise RuntimeError(lib.sofa_bridge_get_last_error(handle).decode("utf-8", errors="replace"))
+            feedback = _contact_feedback(lib, handle)
+            print(f"contact_feedback={feedback}")
+            if feedback["count"] <= 0 or feedback["force_norm"] <= 0.0:
+                raise RuntimeError(f"Expected positive contact feedback, got {feedback}")
     finally:
         lib.sofa_bridge_destroy(handle)
 

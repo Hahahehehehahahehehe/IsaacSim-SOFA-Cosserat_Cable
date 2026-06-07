@@ -1,0 +1,90 @@
+<?xml version="1.0"?>
+<Node name="root" dt="0.01" gravity="0 0 0">
+    <RequiredPlugin name="CosseratPlugin" pluginName="Cosserat"/>
+    <RequiredPlugin name="StateContainer" pluginName="Sofa.Component.StateContainer"/>
+    <RequiredPlugin name="Mass" pluginName="Sofa.Component.Mass"/>
+    <RequiredPlugin name="Spring" pluginName="Sofa.Component.SolidMechanics.Spring"/>
+    <RequiredPlugin name="OdeSolver" pluginName="Sofa.Component.ODESolver.Backward"/>
+    <RequiredPlugin name="LinearSolverIterative" pluginName="Sofa.Component.LinearSolver.Iterative"/>
+    <RequiredPlugin name="LinearSolverDirect" pluginName="Sofa.Component.LinearSolver.Direct"/>
+    <RequiredPlugin name="AnimationLoop" pluginName="Sofa.Component.AnimationLoop"/>
+    <RequiredPlugin name="ConstraintSolver" pluginName="Sofa.Component.Constraint.Lagrangian.Solver"/>
+    <RequiredPlugin name="ConstraintCorrection" pluginName="Sofa.Component.Constraint.Lagrangian.Correction"/>
+    <RequiredPlugin name="ConstraintModel" pluginName="Sofa.Component.Constraint.Lagrangian.Model"/>
+    <RequiredPlugin name="MappingNonLinear" pluginName="Sofa.Component.Mapping.NonLinear"/>
+
+    <FreeMotionAnimationLoop/>
+    <BlockGaussSeidelConstraintSolver name="constraintSolver" maxIt="200" tolerance="1e-6"/>
+
+    <Node name="rigid_base">
+        <MechanicalObject template="Rigid3d" name="cosserat_base_mo"
+            position="0 0 0 0 0 0 1"/>
+        <RestShapeSpringsForceField template="Rigid3d" name="base_spring"
+            stiffness="1e10" angularStiffness="1e10"
+            external_points="0" points="0" mstate="@cosserat_base_mo"/>
+    </Node>
+
+    <Node name="tip_target">
+        <MechanicalObject template="Rigid3d" name="tip_target_mo"
+            position="1 0 0 0 0 0 1"/>
+        <UncoupledConstraintCorrection defaultCompliance="1e-12" useOdeSolverIntegrationFactors="0"/>
+        <Node name="target_point">
+            <MechanicalObject template="Vec3d" name="target_point_mo" position="0 0 0"/>
+            <RigidMapping input="@../tip_target_mo" output="@target_point_mo" index="0"/>
+        </Node>
+    </Node>
+
+    <Node name="cosseratCoordinate">
+        <EulerImplicitSolver name="ode"/>
+        <PCGLinearSolver name="linearSolver" preconditioner="@ldl" iterations="100" tolerance="1e-9"/>
+        <SparseLDLSolver name="ldl" template="CompressedRowSparseMatrixMat3x3" parallelInverseProduct="true"/>
+        <MechanicalObject template="Vec3d" name="cosserat_state"
+            position="
+                0.0 0.2 0.0
+                0.0 0.2 0.0
+                0.0 0.2 0.0
+                0.0 0.2 0.0"/>
+        <BeamHookeLawForceField name="beamHooke"
+            crossSectionShape="circular"
+            length="0.25 0.25 0.25 0.25"
+            radius="0.01"
+            youngModulus="1e8"
+            poissonRatio="0.38"/>
+        <GenericConstraintCorrection linearSolver="@ldl"/>
+
+        <Node name="cosserat_frames">
+            <MechanicalObject template="Rigid3d" name="FramesMO"
+                position="
+                    0.0 0 0 0 0 0 1
+                    0.1 0 0 0 0 0 1
+                    0.2 0 0 0 0 0 1
+                    0.3 0 0 0 0 0 1
+                    0.4 0 0 0 0 0 1
+                    0.5 0 0 0 0 0 1
+                    0.6 0 0 0 0 0 1
+                    0.7 0 0 0 0 0 1
+                    0.8 0 0 0 0 0 1
+                    0.9 0 0 0 0 0 1
+                    1.0 0 0 0 0 0 1"/>
+            <UniformMass totalMass="0.1"/>
+            <DiscreteCosseratMapping name="cosseratMapping"
+                input1="@../cosserat_state"
+                input2="@../../rigid_base/cosserat_base_mo"
+                output="@FramesMO"
+                curv_abs_input="0 0.25 0.5 0.75 1.0"
+                curv_abs_output="0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0"
+                radius="0.01"
+                debug="0"/>
+            <Node name="tip_point">
+                <MechanicalObject template="Vec3d" name="tip_point_mo" position="0 0 0"/>
+                <RigidMapping input="@../FramesMO" output="@tip_point_mo" index="10"/>
+            </Node>
+        </Node>
+    </Node>
+
+    <BilateralLagrangianConstraint template="Vec3d"
+        object1="@cosseratCoordinate/cosserat_frames/tip_point/tip_point_mo"
+        object2="@tip_target/target_point/target_point_mo"
+        first_point="0"
+        second_point="0"/>
+</Node>

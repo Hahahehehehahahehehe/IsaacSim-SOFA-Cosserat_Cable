@@ -1,0 +1,95 @@
+<?xml version="1.0"?>
+<!-- Kinematic Cosserat boundary-value scene.
+     The bridge writes cosserat_state directly from an endpoint inverse solve.
+     There is no tip spring here: the endpoint condition is handled by the solver
+     before the curve is exported back to Isaac/USD. -->
+<Node name="root" dt="0.01" gravity="0 0 0">
+    <RequiredPlugin name="CosseratPlugin" pluginName="Cosserat"/>
+    <RequiredPlugin name="StateContainer" pluginName="Sofa.Component.StateContainer"/>
+    <RequiredPlugin name="Mass" pluginName="Sofa.Component.Mass"/>
+    <RequiredPlugin name="Spring" pluginName="Sofa.Component.SolidMechanics.Spring"/>
+    <RequiredPlugin name="OdeSolver" pluginName="Sofa.Component.ODESolver.Backward"/>
+    <RequiredPlugin name="LinearSolver" pluginName="Sofa.Component.LinearSolver.Iterative"/>
+
+    <DefaultAnimationLoop/>
+    <EulerImplicitSolver name="ode"/>
+    <CGLinearSolver name="linearSolver" iterations="100" tolerance="1e-9" threshold="1e-9"/>
+
+    <Node name="rigid_base">
+        <MechanicalObject template="Rigid3d" name="cosserat_base_mo"
+            position="0 0 0 0 0 0 1"/>
+        <RestShapeSpringsForceField template="Rigid3d" name="base_spring"
+            stiffness="1e10" angularStiffness="1e10"
+            external_points="0" points="0" mstate="@cosserat_base_mo"/>
+    </Node>
+
+    <Node name="cosseratCoordinate">
+        <MechanicalObject template="Vec3d" name="cosserat_state"
+            position="
+                0.0 0.2 0.0
+                0.0 0.2 0.0
+                0.0 0.2 0.0
+                0.0 0.2 0.0"/>
+        <BeamHookeLawForceField name="beamHooke"
+            crossSectionShape="circular"
+            length="0.25 0.25 0.25 0.25"
+            radius="0.01"
+            youngModulus="1e8"
+            poissonRatio="0.38"/>
+
+        <Node name="cosserat_frames">
+            <MechanicalObject template="Rigid3d" name="FramesMO"
+                position="
+                    0.0 0 0 0 0 0 1
+                    0.025 0 0 0 0 0 1
+                    0.05 0 0 0 0 0 1
+                    0.075 0 0 0 0 0 1
+                    0.1 0 0 0 0 0 1
+                    0.125 0 0 0 0 0 1
+                    0.15 0 0 0 0 0 1
+                    0.175 0 0 0 0 0 1
+                    0.2 0 0 0 0 0 1
+                    0.225 0 0 0 0 0 1
+                    0.25 0 0 0 0 0 1
+                    0.275 0 0 0 0 0 1
+                    0.3 0 0 0 0 0 1
+                    0.325 0 0 0 0 0 1
+                    0.35 0 0 0 0 0 1
+                    0.375 0 0 0 0 0 1
+                    0.4 0 0 0 0 0 1
+                    0.425 0 0 0 0 0 1
+                    0.45 0 0 0 0 0 1
+                    0.475 0 0 0 0 0 1
+                    0.5 0 0 0 0 0 1
+                    0.525 0 0 0 0 0 1
+                    0.55 0 0 0 0 0 1
+                    0.575 0 0 0 0 0 1
+                    0.6 0 0 0 0 0 1
+                    0.625 0 0 0 0 0 1
+                    0.65 0 0 0 0 0 1
+                    0.675 0 0 0 0 0 1
+                    0.7 0 0 0 0 0 1
+                    0.725 0 0 0 0 0 1
+                    0.75 0 0 0 0 0 1
+                    0.775 0 0 0 0 0 1
+                    0.8 0 0 0 0 0 1
+                    0.825 0 0 0 0 0 1
+                    0.85 0 0 0 0 0 1
+                    0.875 0 0 0 0 0 1
+                    0.9 0 0 0 0 0 1
+                    0.925 0 0 0 0 0 1
+                    0.95 0 0 0 0 0 1
+                    0.975 0 0 0 0 0 1
+                    1.0 0 0 0 0 0 1"/>
+            <UniformMass totalMass="0.1"/>
+            <DiscreteCosseratMapping name="cosseratMapping"
+                input1="@../cosserat_state"
+                input2="@../../rigid_base/cosserat_base_mo"
+                output="@FramesMO"
+                curv_abs_input="0 0.25 0.5 0.75 1.0"
+                curv_abs_output="0 0.025 0.05 0.075 0.1 0.125 0.15 0.175 0.2 0.225 0.25 0.275 0.3 0.325 0.35 0.375 0.4 0.425 0.45 0.475 0.5 0.525 0.55 0.575 0.6 0.625 0.65 0.675 0.7 0.725 0.75 0.775 0.8 0.825 0.85 0.875 0.9 0.925 0.95 0.975 1.0"
+                radius="0.01"
+                debug="0"/>
+        </Node>
+    </Node>
+</Node>

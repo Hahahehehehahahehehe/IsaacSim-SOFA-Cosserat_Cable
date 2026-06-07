@@ -7,6 +7,8 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
+
 
 def encode(path: Path) -> bytes:
     return str(path).encode("utf-8")
@@ -22,6 +24,7 @@ class SofaBridgeServer:
         self._positions_mmap_sequence = 0
         self._positions_mmap_name = self._make_positions_mmap_name()
         self._positions_mmap_capacity = 0
+        self._cosserat_inverse_state = None
 
         os.add_dll_directory(str(self.sofa_prefix / "bin"))
         os.add_dll_directory(str(self.sofa_prefix / "Library" / "bin"))
@@ -86,6 +89,36 @@ class SofaBridgeServer:
                 float(position[2]),
             )
             return self._ok_or_error(bool(ok), position=self.position(index))
+        if cmd == "set_pose":
+            index = int(request.get("index", 0))
+            pose = request.get("pose", [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+            state = request.get("state")
+            if state:
+                ok = self.lib.sofa_bridge_set_named_mechanical_pose(
+                    self.handle,
+                    str(state).encode("utf-8"),
+                    index,
+                    float(pose[0]),
+                    float(pose[1]),
+                    float(pose[2]),
+                    float(pose[3]),
+                    float(pose[4]),
+                    float(pose[5]),
+                    float(pose[6]),
+                )
+                return self._ok_or_error(bool(ok), state=state, index=index, position=list(pose[:3]))
+            ok = self.lib.sofa_bridge_set_mechanical_pose(
+                self.handle,
+                index,
+                float(pose[0]),
+                float(pose[1]),
+                float(pose[2]),
+                float(pose[3]),
+                float(pose[4]),
+                float(pose[5]),
+                float(pose[6]),
+            )
+            return self._ok_or_error(bool(ok), position=self.position(index))
         if cmd == "set_positions":
             pins = request.get("pins", [])
             ok = self.set_positions(pins)
@@ -94,12 +127,18 @@ class SofaBridgeServer:
             return {"ok": True, "positions": self.positions()}
         if cmd == "positions_mmap":
             return {"ok": True, **self.positions_mmap()}
+        if cmd == "curve_points":
+            return {"ok": True, "points": self.curve_points()}
+        if cmd == "solve_cosserat_tip":
+            return self.solve_cosserat_tip(request)
         if cmd == "surface_triangles":
             return {"ok": True, "triangles": self.surface_triangles()}
         if cmd == "set_contact_proxy":
             return self.set_contact_proxy(request)
         if cmd == "set_contact_proxies":
             return self.set_contact_proxies(request)
+        if cmd == "set_contact_proxy_poses":
+            return self.set_contact_proxy_poses(request)
         if cmd == "contact_proxy":
             return {"ok": True, "proxy": self.contact_proxy()}
         if cmd == "contact_feedback":
@@ -179,6 +218,114 @@ class SofaBridgeServer:
             "byte_size": byte_size,
         }
 
+    def curve_points(self):
+        size = int(self.lib.sofa_bridge_get_curve_point_count(self.handle))
+        if size <= 0:
+            return []
+        values = (ctypes.c_double * (size * 3))()
+        written = self.lib.sofa_bridge_get_curve_points(self.handle, values, size * 3)
+        if written <= 0:
+            raise RuntimeError(self.last_error())
+        flat = list(values[:written])
+        return [flat[index : index + 3] for index in range(0, written, 3)]
+
+    def solve_cosserat_tip(self, request: dict):
+        target = np.asarray(request.get("target", request.get("position", [0.0, 0.0, 0.0])), dtype=np.float64)
+        if target.shape != (3,):
+            return {"ok": False, "error": "solve_cosserat_tip target must be a 3-vector."}
+
+        state_name = str(request.get("state", "cosserat_state"))
+        state_count = int(request.get("state_count", 4))
+        axes = [int(axis) for axis in request.get("axes", [0, 1, 2])]
+        max_iterations = int(request.get("max_iterations", 30))
+        tolerance = float(request.get("tolerance", 0.005))
+        eps = float(request.get("finite_difference_eps", 1.0e-3))
+        damping = float(request.get("damping", 1.0e-4))
+        max_update_norm = float(request.get("max_update_norm", 0.5))
+
+        if state_count <= 0:
+            return {"ok": False, "error": "state_count must be positive."}
+        if any(axis < 0 or axis > 2 for axis in axes):
+            return {"ok": False, "error": "axes must contain Vec3 component indices in [0, 2]."}
+
+        if self._cosserat_inverse_state is None or self._cosserat_inverse_state.shape != (state_count, 3):
+            initial = np.asarray(request.get("initial_state", [[0.0, 0.2, 0.0]] * state_count), dtype=np.float64)
+            if initial.shape != (state_count, 3):
+                return {"ok": False, "error": "initial_state must be state_count x 3."}
+            self._cosserat_inverse_state = initial.copy()
+
+        state = self._cosserat_inverse_state.copy()
+        variables = [(section, axis) for section in range(state_count) for axis in axes]
+
+        def evaluate(candidate):
+            self._write_named_vec3_state(state_name, candidate)
+            if not self.lib.sofa_bridge_step(self.handle, 1):
+                raise RuntimeError(self.last_error())
+            points = self.curve_points()
+            if not points:
+                raise RuntimeError("Cosserat curve has no points.")
+            return np.asarray(points[-1], dtype=np.float64)
+
+        try:
+            tip = evaluate(state)
+            iterations = 0
+            for iteration in range(max_iterations):
+                residual = target - tip
+                distance = float(np.linalg.norm(residual))
+                iterations = iteration
+                if distance <= tolerance:
+                    break
+
+                jacobian = np.zeros((3, len(variables)), dtype=np.float64)
+                for column, (section, axis) in enumerate(variables):
+                    trial = state.copy()
+                    trial[section, axis] += eps
+                    trial_tip = evaluate(trial)
+                    jacobian[:, column] = (trial_tip - tip) / eps
+
+                lhs = jacobian @ jacobian.T + damping * np.eye(3)
+                step = jacobian.T @ np.linalg.solve(lhs, residual)
+                step_norm = float(np.linalg.norm(step))
+                if step_norm > max_update_norm:
+                    step *= max_update_norm / step_norm
+
+                for value, (section, axis) in zip(step, variables):
+                    state[section, axis] += value
+                tip = evaluate(state)
+                iterations = iteration + 1
+
+            final_tip = evaluate(state)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+        self._cosserat_inverse_state = state.copy()
+        distance = float(np.linalg.norm(target - final_tip))
+        return {
+            "ok": True,
+            "target": target.tolist(),
+            "tip": final_tip.tolist(),
+            "distance": distance,
+            "iterations": iterations,
+            "state": state.tolist(),
+        }
+
+    def _write_named_vec3_state(self, state_name: str, values):
+        for index, vec in enumerate(values):
+            ok = self.lib.sofa_bridge_set_named_mechanical_pose(
+                self.handle,
+                state_name.encode("utf-8"),
+                int(index),
+                float(vec[0]),
+                float(vec[1]),
+                float(vec[2]),
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+            )
+            if not ok:
+                raise RuntimeError(self.last_error())
+
     def surface_triangles(self):
         count = int(self.lib.sofa_bridge_get_surface_triangle_count(self.handle))
         if count <= 0:
@@ -220,6 +367,28 @@ class SofaBridgeServer:
             values,
             count,
             radius,
+            stiffness,
+        )
+        return self._ok_or_error(bool(ok), proxy=self.contact_proxy(), feedback=self.contact_feedback())
+
+    def set_contact_proxy_poses(self, request: dict):
+        poses = request.get("poses", [])
+        if len(poses) != 2:
+            return {"ok": False, "error": "set_contact_proxy_poses requires exactly two 7-tuples (x,y,z,qw,qx,qy,qz)."}
+        probe_radius = float(request.get("probe_radius", request.get("radius", 0.1)))
+        stiffness = float(request.get("stiffness", 1000.0))
+        values = (ctypes.c_double * 14)()
+        for i, pose in enumerate(poses):
+            if len(pose) != 7:
+                return {"ok": False, "error": "Each pose must be [x,y,z,qw,qx,qy,qz]."}
+            base = i * 7
+            for j in range(7):
+                values[base + j] = float(pose[j])
+        ok = self.lib.sofa_bridge_set_contact_proxy_poses(
+            self.handle,
+            values,
+            2,
+            probe_radius,
             stiffness,
         )
         return self._ok_or_error(bool(ok), proxy=self.contact_proxy(), feedback=self.contact_feedback())
@@ -337,6 +506,31 @@ class SofaBridgeServer:
             ctypes.c_double,
         ]
         self.lib.sofa_bridge_set_mechanical_position.restype = ctypes.c_int
+        self.lib.sofa_bridge_set_mechanical_pose.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+        ]
+        self.lib.sofa_bridge_set_mechanical_pose.restype = ctypes.c_int
+        self.lib.sofa_bridge_set_named_mechanical_pose.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.c_int,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+        ]
+        self.lib.sofa_bridge_set_named_mechanical_pose.restype = ctypes.c_int
         self.lib.sofa_bridge_set_mechanical_positions.argtypes = [
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_int),
@@ -350,6 +544,14 @@ class SofaBridgeServer:
             ctypes.c_int,
         ]
         self.lib.sofa_bridge_get_mechanical_positions.restype = ctypes.c_int
+        self.lib.sofa_bridge_get_curve_point_count.argtypes = [ctypes.c_void_p]
+        self.lib.sofa_bridge_get_curve_point_count.restype = ctypes.c_int
+        self.lib.sofa_bridge_get_curve_points.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.c_int,
+        ]
+        self.lib.sofa_bridge_get_curve_points.restype = ctypes.c_int
         self.lib.sofa_bridge_get_surface_triangle_count.argtypes = [ctypes.c_void_p]
         self.lib.sofa_bridge_get_surface_triangle_count.restype = ctypes.c_int
         self.lib.sofa_bridge_get_surface_triangles.argtypes = [
@@ -375,6 +577,14 @@ class SofaBridgeServer:
             ctypes.c_double,
         ]
         self.lib.sofa_bridge_set_contact_proxies.restype = ctypes.c_int
+        self.lib.sofa_bridge_set_contact_proxy_poses.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.c_int,
+            ctypes.c_double,
+            ctypes.c_double,
+        ]
+        self.lib.sofa_bridge_set_contact_proxy_poses.restype = ctypes.c_int
         self.lib.sofa_bridge_get_contact_proxy.argtypes = [
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_double),

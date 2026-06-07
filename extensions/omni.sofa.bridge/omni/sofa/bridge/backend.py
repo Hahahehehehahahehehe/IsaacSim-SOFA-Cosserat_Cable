@@ -86,6 +86,17 @@ class SofaProcessBackend:
     def set_mechanical_position(self, index: int, position):
         return tuple(self._request({"cmd": "set_position", "index": index, "position": list(position)})["position"])
 
+    def set_mechanical_pose(self, index: int, pose):
+        return tuple(self._request({"cmd": "set_pose", "index": index, "pose": list(pose)})["position"])
+
+    def set_named_mechanical_pose(self, state: str, index: int, pose):
+        return self._request({"cmd": "set_pose", "state": state, "index": index, "pose": list(pose)})
+
+    def solve_cosserat_tip(self, target, **options):
+        payload = {"cmd": "solve_cosserat_tip", "target": list(target)}
+        payload.update(options)
+        return self._request(payload)
+
     def set_mechanical_positions(self, pins):
         payload = [
             {"index": int(index), "position": list(position)}
@@ -102,6 +113,12 @@ class SofaProcessBackend:
         if self._positions_transport == "mmap":
             return self._mechanical_positions_mmap_array()
         return np.asarray(self.mechanical_positions(), dtype=np.float32)
+
+    def curve_points(self):
+        return [tuple(point) for point in self._request({"cmd": "curve_points"})["points"]]
+
+    def curve_points_array(self):
+        return np.asarray(self.curve_points(), dtype=np.float32)
 
     def surface_triangles(self):
         return [tuple(triangle) for triangle in self._request({"cmd": "surface_triangles"})["triangles"]]
@@ -123,6 +140,18 @@ class SofaProcessBackend:
                 "cmd": "set_contact_proxies",
                 "positions": [list(position) for position in positions],
                 "radius": float(radius),
+                "stiffness": float(stiffness),
+            }
+        )
+        return response["proxy"], response["feedback"]
+
+    def set_contact_proxy_poses(self, poses, probe_radius: float, stiffness: float):
+        """poses: two entries, each [x,y,z,qw,qx,qy,qz] in world frame (USD/PhysX convention)."""
+        response = self._request(
+            {
+                "cmd": "set_contact_proxy_poses",
+                "poses": [list(p) for p in poses],
+                "probe_radius": float(probe_radius),
                 "stiffness": float(stiffness),
             }
         )

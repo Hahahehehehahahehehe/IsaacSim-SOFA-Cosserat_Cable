@@ -1,11 +1,25 @@
+"""Generate legacy VTK UNSTRUCTURED_GRID tetra meshes for SOFA MeshVTKLoader."""
 import argparse
 from pathlib import Path
 
 from generate_tetra_grid_scene import generate_points, generate_tetrahedra
 
 
-def write_vtk(output: Path, nx: int, ny: int, nz: int, spacing_x: float, spacing_y: float, spacing_z: float):
+def write_vtk(
+    output: Path,
+    nx: int,
+    ny: int,
+    nz: int,
+    spacing_x: float,
+    spacing_y: float,
+    spacing_z: float,
+    translate: tuple[float, float, float] = (0.0, 0.0, 0.0),
+):
+    output.parent.mkdir(parents=True, exist_ok=True)
     points = generate_points(nx, ny, nz, spacing_x, spacing_y, spacing_z)
+    if translate != (0.0, 0.0, 0.0):
+        tx, ty, tz = translate
+        points = [(x + tx, y + ty, z + tz) for x, y, z in points]
     tetrahedra = generate_tetrahedra(nx, ny, nz)
 
     lines = [
@@ -41,7 +55,15 @@ def main():
     parser.add_argument("--spacing-x", type=float)
     parser.add_argument("--spacing-y", type=float)
     parser.add_argument("--spacing-z", type=float)
-    parser.add_argument("--output", type=Path, default=Path("assets/soft_meshes/imported_soft_block.vtk"))
+    parser.add_argument("--output", type=Path, default=Path("generated_scenes/imported_tetra_mesh.vtk"))
+    parser.add_argument(
+        "--translate",
+        type=float,
+        nargs=3,
+        metavar=("TX", "TY", "TZ"),
+        default=None,
+        help="Add (tx,ty,tz) to every node after grid generation (meters).",
+    )
     args = parser.parse_args()
 
     if args.nx <= 0 or args.ny <= 0 or args.nz <= 0:
@@ -52,7 +74,8 @@ def main():
     if spacing_x <= 0 or spacing_y <= 0 or spacing_z <= 0:
         raise ValueError("Spacing values must be positive")
 
-    write_vtk(args.output, args.nx, args.ny, args.nz, spacing_x, spacing_y, spacing_z)
+    translate = tuple(args.translate) if args.translate is not None else (0.0, 0.0, 0.0)
+    write_vtk(args.output, args.nx, args.ny, args.nz, spacing_x, spacing_y, spacing_z, translate)
 
 
 if __name__ == "__main__":

@@ -128,17 +128,17 @@ def make_benchmark_cases(args):
             }
         )
     if args.include_imported:
-        cases.extend(make_imported_soft_block_cases(args.output_dir))
+        cases.extend(make_imported_tetra_mesh_cases(args.output_dir))
     return cases
 
 
-def make_imported_soft_block_cases(output_dir: Path):
+def make_imported_tetra_mesh_cases(output_dir: Path):
     nx, ny, nz = 4, 2, 2
     spacing_x, spacing_y, spacing_z = 0.25, 0.2, 0.2
-    vtk_path = output_dir / "benchmark_imported_soft_block.vtk"
-    gmsh_path = output_dir / "benchmark_imported_soft_block.msh"
-    vtk_scene_path = output_dir / "benchmark_imported_soft_block_vtk.scn"
-    gmsh_scene_path = output_dir / "benchmark_imported_soft_block_gmsh.scn"
+    vtk_path = output_dir / "benchmark_imported_tetra_mesh.vtk"
+    gmsh_path = output_dir / "benchmark_imported_tetra_mesh.msh"
+    vtk_scene_path = output_dir / "benchmark_imported_tetra_mesh_vtk.scn"
+    gmsh_scene_path = output_dir / "benchmark_imported_tetra_mesh_gmsh.scn"
 
     with contextlib.redirect_stdout(io.StringIO()):
         write_vtk(vtk_path, nx, ny, nz, spacing_x, spacing_y, spacing_z)
@@ -149,14 +149,14 @@ def make_imported_soft_block_cases(output_dir: Path):
     tetrahedra = 6 * nx * ny * nz
     return [
         {
-            "asset": "imported_soft_block_vtk",
+            "asset": "imported_tetra_mesh_vtk",
             "source": "vtk_loader",
             "size_label": f"{nx}x{ny}x{nz}",
             "scene_path": vtk_scene_path,
             "tetrahedra": tetrahedra,
         },
         {
-            "asset": "imported_soft_block_gmsh",
+            "asset": "imported_tetra_mesh_gmsh",
             "source": "gmsh_loader",
             "size_label": f"{nx}x{ny}x{nz}",
             "scene_path": gmsh_scene_path,

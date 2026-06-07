@@ -40,12 +40,38 @@ SOFA_BRIDGE_API int sofa_bridge_set_mechanical_position(
     double x,
     double y,
     double z);
+SOFA_BRIDGE_API int sofa_bridge_set_mechanical_pose(
+    SofaBridgeHandle handle,
+    int index,
+    double x,
+    double y,
+    double z,
+    double qw,
+    double qx,
+    double qy,
+    double qz);
+SOFA_BRIDGE_API int sofa_bridge_set_named_mechanical_pose(
+    SofaBridgeHandle handle,
+    const char* state_name,
+    int index,
+    double x,
+    double y,
+    double z,
+    double qw,
+    double qx,
+    double qy,
+    double qz);
 SOFA_BRIDGE_API int sofa_bridge_set_mechanical_positions(
     SofaBridgeHandle handle,
     const int* indices,
     const double* positions,
     int count);
 SOFA_BRIDGE_API int sofa_bridge_get_mechanical_positions(
+    SofaBridgeHandle handle,
+    double* positions,
+    int double_capacity);
+SOFA_BRIDGE_API int sofa_bridge_get_curve_point_count(SofaBridgeHandle handle);
+SOFA_BRIDGE_API int sofa_bridge_get_curve_points(
     SofaBridgeHandle handle,
     double* positions,
     int double_capacity);
@@ -66,6 +92,16 @@ SOFA_BRIDGE_API int sofa_bridge_set_contact_proxies(
     const double* positions,
     int count,
     double radius,
+    double stiffness);
+/** Two gripper links: \p pose7 is count * 7 values (x,y,z, qw,qx,qy,qz) per link, world frame.
+ *  Mesh scenes: ContactProxy/LeftFinger/state and .../RightFinger/state (OBJ rest pose in link frame).
+ *  \p probe_radius is used for coarse contact-feedback pooling (SOFA still uses mesh collision).
+ */
+SOFA_BRIDGE_API int sofa_bridge_set_contact_proxy_poses(
+    SofaBridgeHandle handle,
+    const double* pose7,
+    int count,
+    double probe_radius,
     double stiffness);
 SOFA_BRIDGE_API int sofa_bridge_get_contact_proxy(
     SofaBridgeHandle handle,

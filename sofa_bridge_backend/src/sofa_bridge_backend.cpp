@@ -6,6 +6,7 @@
 #include <sofa/core/topology/BaseMeshTopology.h>
 #include <sofa/component/collision/geometry/SphereCollisionModel.h>
 #include <sofa/component/statecontainer/MechanicalObject.h>
+#include <sofa/defaulttype/RigidTypes.h>
 #include <sofa/defaulttype/VecTypes.h>
 #include <sofa/helper/Utils.h>
 #include <sofa/helper/system/FileRepository.h>
@@ -49,6 +50,48 @@ struct ContactFeedback
     double closestY { 0.0 };
     double closestZ { 0.0 };
 };
+
+void quatToRotation9(const double qw, const double qx, const double qy, const double qz, double R[9])
+{
+    double w = qw;
+    double x = qx;
+    double y = qy;
+    double z = qz;
+    const double n = std::sqrt(w * w + x * x + y * y + z * z);
+    if (n > 1e-12)
+    {
+        w /= n;
+        x /= n;
+        y /= n;
+        z /= n;
+    }
+    R[0] = 1.0 - 2.0 * (y * y + z * z);
+    R[1] = 2.0 * (x * y - w * z);
+    R[2] = 2.0 * (x * z + w * y);
+    R[3] = 2.0 * (x * y + w * z);
+    R[4] = 1.0 - 2.0 * (x * x + z * z);
+    R[5] = 2.0 * (y * z - w * x);
+    R[6] = 2.0 * (x * z - w * y);
+    R[7] = 2.0 * (y * z + w * x);
+    R[8] = 1.0 - 2.0 * (x * x + y * y);
+}
+
+void transformRestPoint(
+    double lx,
+    double ly,
+    double lz,
+    const double R[9],
+    double tx,
+    double ty,
+    double tz,
+    double& wx,
+    double& wy,
+    double& wz)
+{
+    wx = R[0] * lx + R[1] * ly + R[2] * lz + tx;
+    wy = R[3] * lx + R[4] * ly + R[5] * lz + ty;
+    wz = R[6] * lx + R[7] * ly + R[8] * lz + tz;
+}
 
 class SofaBridge
 {
@@ -168,8 +211,7 @@ public:
         {
             return 0;
         }
-        const auto scalarSize = state->vSize(nullptr, sofa::core::vec_id::read_access::position);
-        return static_cast<int>(scalarSize / 3);
+        return static_cast<int>(state->getSize());
     }
 
     bool mechanicalPosition(int index, double& x, double& y, double& z)
@@ -181,7 +223,7 @@ public:
             return false;
         }
 
-        const auto pointCount = state->vSize(nullptr, sofa::core::vec_id::read_access::position) / 3;
+        const auto pointCount = state->getSize();
         if (index < 0 || static_cast<sofa::Size>(index) >= pointCount)
         {
             m_lastError = "Mechanical index out of range.";
@@ -203,7 +245,7 @@ public:
             return false;
         }
 
-        const auto pointCount = state->vSize(nullptr, sofa::core::vec_id::read_access::position) / 3;
+        const auto pointCount = state->getSize();
         if (index < 0 || static_cast<sofa::Size>(index) >= pointCount)
         {
             m_lastError = "Mechanical index out of range.";
@@ -212,16 +254,107 @@ public:
 
         auto* mechanicalObject =
             dynamic_cast<sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Vec3Types>*>(state);
-        if (!mechanicalObject)
+        if (mechanicalObject)
         {
-            m_lastError = "Mechanical state is not a Vec3 MechanicalObject.";
+            sofa::type::vector<double> position { x, y, z };
+            mechanicalObject->forcePointPosition(static_cast<sofa::Index>(index), position);
+            m_lastError.clear();
+            return true;
+        }
+
+        auto* rigidObject =
+            dynamic_cast<sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Rigid3Types>*>(state);
+        if (rigidObject)
+        {
+            auto* data = rigidObject->write(sofa::core::vec_id::write_access::position);
+            auto& positions = *data->beginEdit();
+            positions[static_cast<sofa::Index>(index)].getCenter() = sofa::type::Vec3(x, y, z);
+            data->endEdit();
+            m_lastError.clear();
+            return true;
+        }
+
+        m_lastError = "Mechanical state is neither Vec3 nor Rigid3 MechanicalObject.";
+        return false;
+    }
+
+    bool setMechanicalPose(int index, double x, double y, double z, double qw, double qx, double qy, double qz)
+    {
+        auto* state = mechanicalState();
+        return setMechanicalPose(state, index, x, y, z, qw, qx, qy, qz);
+    }
+
+    bool setNamedMechanicalPose(
+        const char* stateName,
+        int index,
+        double x,
+        double y,
+        double z,
+        double qw,
+        double qx,
+        double qy,
+        double qz)
+    {
+        auto* state = namedMechanicalState(stateName);
+        if (!state)
+        {
+            m_lastError = std::string("Mechanical state not found: ") + (stateName ? stateName : "<null>");
+            return false;
+        }
+        return setMechanicalPose(state, index, x, y, z, qw, qx, qy, qz);
+    }
+
+    bool setMechanicalPose(
+        sofa::core::behavior::BaseMechanicalState* state,
+        int index,
+        double x,
+        double y,
+        double z,
+        double qw,
+        double qx,
+        double qy,
+        double qz)
+    {
+        if (!state)
+        {
+            m_lastError = "Mechanical state not found.";
             return false;
         }
 
-        sofa::type::vector<double> position { x, y, z };
-        mechanicalObject->forcePointPosition(static_cast<sofa::Index>(index), position);
-        m_lastError.clear();
-        return true;
+        const auto pointCount = state->getSize();
+        if (index < 0 || static_cast<sofa::Size>(index) >= pointCount)
+        {
+            m_lastError = "Mechanical index out of range.";
+            return false;
+        }
+
+        auto* mechanicalObject =
+            dynamic_cast<sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Vec3Types>*>(state);
+        if (mechanicalObject)
+        {
+            sofa::type::vector<double> position { x, y, z };
+            mechanicalObject->forcePointPosition(static_cast<sofa::Index>(index), position);
+            m_lastError.clear();
+            return true;
+        }
+
+        auto* rigidObject =
+            dynamic_cast<sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Rigid3Types>*>(state);
+        if (rigidObject)
+        {
+            auto* data = rigidObject->write(sofa::core::vec_id::write_access::position);
+            auto& positions = *data->beginEdit();
+            auto& coord = positions[static_cast<sofa::Index>(index)];
+            coord.getCenter() = sofa::type::Vec3(x, y, z);
+            coord.getOrientation() = sofa::type::Quat<SReal>(qx, qy, qz, qw);
+            coord.getOrientation().normalize();
+            data->endEdit();
+            m_lastError.clear();
+            return true;
+        }
+
+        m_lastError = "Mechanical state is neither Vec3 nor Rigid3 MechanicalObject.";
+        return false;
     }
 
     bool setMechanicalPositions(const int* indices, const double* positions, int count)
@@ -238,7 +371,7 @@ public:
             return false;
         }
 
-        const auto pointCount = state->vSize(nullptr, sofa::core::vec_id::read_access::position) / 3;
+        const auto pointCount = state->getSize();
         for (int item = 0; item < count; ++item)
         {
             if (indices[item] < 0 || static_cast<sofa::Size>(indices[item]) >= pointCount)
@@ -250,24 +383,43 @@ public:
 
         auto* mechanicalObject =
             dynamic_cast<sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Vec3Types>*>(state);
-        if (!mechanicalObject)
+        if (mechanicalObject)
         {
-            m_lastError = "Mechanical state is not a Vec3 MechanicalObject.";
-            return false;
+            for (int item = 0; item < count; ++item)
+            {
+                const int offset = item * 3;
+                sofa::type::vector<double> position {
+                    positions[offset],
+                    positions[offset + 1],
+                    positions[offset + 2],
+                };
+                mechanicalObject->forcePointPosition(static_cast<sofa::Index>(indices[item]), position);
+            }
+            m_lastError.clear();
+            return true;
         }
 
-        for (int item = 0; item < count; ++item)
+        auto* rigidObject =
+            dynamic_cast<sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Rigid3Types>*>(state);
+        if (rigidObject)
         {
-            const int offset = item * 3;
-            sofa::type::vector<double> position {
-                positions[offset],
-                positions[offset + 1],
-                positions[offset + 2],
-            };
-            mechanicalObject->forcePointPosition(static_cast<sofa::Index>(indices[item]), position);
+            auto* data = rigidObject->write(sofa::core::vec_id::write_access::position);
+            auto& rigidPositions = *data->beginEdit();
+            for (int item = 0; item < count; ++item)
+            {
+                const int offset = item * 3;
+                rigidPositions[static_cast<sofa::Index>(indices[item])].getCenter() = sofa::type::Vec3(
+                    positions[offset],
+                    positions[offset + 1],
+                    positions[offset + 2]);
+            }
+            data->endEdit();
+            m_lastError.clear();
+            return true;
         }
-        m_lastError.clear();
-        return true;
+
+        m_lastError = "Mechanical state is neither Vec3 nor Rigid3 MechanicalObject.";
+        return false;
     }
 
     int mechanicalPositions(double* positions, int doubleCapacity)
@@ -279,7 +431,7 @@ public:
             return 0;
         }
 
-        const auto pointCount = state->vSize(nullptr, sofa::core::vec_id::read_access::position) / 3;
+        const auto pointCount = state->getSize();
         const int required = static_cast<int>(pointCount * 3);
         if (!positions || doubleCapacity < required)
         {
@@ -289,6 +441,43 @@ public:
 
         int offset = 0;
         for (sofa::Index index = 0; index < pointCount; ++index)
+        {
+            positions[offset++] = state->getPX(index);
+            positions[offset++] = state->getPY(index);
+            positions[offset++] = state->getPZ(index);
+        }
+        m_lastError.clear();
+        return required;
+    }
+
+    int curvePointCount()
+    {
+        auto* state = namedMechanicalState("FramesMO");
+        if (!state)
+        {
+            return 0;
+        }
+        return static_cast<int>(state->getSize());
+    }
+
+    int curvePoints(double* positions, int doubleCapacity)
+    {
+        auto* state = namedMechanicalState("FramesMO");
+        if (!state)
+        {
+            m_lastError = "Curve mechanical state 'FramesMO' not found.";
+            return 0;
+        }
+
+        const int required = static_cast<int>(state->getSize() * 3);
+        if (!positions || doubleCapacity < required)
+        {
+            m_lastError = "Curve points buffer too small.";
+            return 0;
+        }
+
+        int offset = 0;
+        for (sofa::Index index = 0; index < state->getSize(); ++index)
         {
             positions[offset++] = state->getPX(index);
             positions[offset++] = state->getPY(index);
@@ -366,6 +555,12 @@ public:
             m_lastError = "Contact proxy positions must not be empty.";
             return false;
         }
+        if (gripperFingerMechanicalObject("LeftFinger") && gripperFingerMechanicalObject("RightFinger"))
+        {
+            m_lastError =
+                "Scene uses ContactProxy/LeftFinger and RightFinger mesh rigs; use sofa_bridge_set_contact_proxy_poses.";
+            return false;
+        }
 
         m_contactProxies.clear();
         m_contactProxies.reserve(static_cast<size_t>(count));
@@ -385,6 +580,50 @@ public:
         {
             return false;
         }
+        m_lastContactFeedback = computeContactFeedback();
+        m_lastError.clear();
+        return true;
+    }
+
+    bool setContactProxyPoses(const double* pose7, int count, double probeRadius, double stiffness)
+    {
+        if (probeRadius <= 0.0)
+        {
+            m_lastError = "Contact proxy probe radius must be positive.";
+            return false;
+        }
+        if (stiffness < 0.0)
+        {
+            m_lastError = "Contact proxy stiffness must be non-negative.";
+            return false;
+        }
+        if (!pose7 || count != 2)
+        {
+            m_lastError = "setContactProxyPoses requires pose7 with exactly two gripper entries (left, right).";
+            return false;
+        }
+        auto* left = gripperFingerMechanicalObject("LeftFinger");
+        auto* right = gripperFingerMechanicalObject("RightFinger");
+        if (!left || !right)
+        {
+            m_lastError = "Gripper mesh nodes (ContactProxy/LeftFinger/state, RightFinger/state) not found.";
+            return false;
+        }
+        if (m_leftFingerRest.empty())
+        {
+            captureFingerRest(left, m_leftFingerRest);
+            captureFingerRest(right, m_rightFingerRest);
+        }
+        m_contactProxies.clear();
+        m_contactProxy.stiffness = stiffness;
+        m_contactProxy.radius = probeRadius;
+        m_contactProxy.x = pose7[0];
+        m_contactProxy.y = pose7[1];
+        m_contactProxy.z = pose7[2];
+
+        applyRigidTransformToMechanical(left, m_leftFingerRest, pose7);
+        applyRigidTransformToMechanical(right, m_rightFingerRest, pose7 + 7);
+
         m_lastContactFeedback = computeContactFeedback();
         m_lastError.clear();
         return true;
@@ -429,6 +668,8 @@ private:
 
     void unload()
     {
+        m_leftFingerRest.clear();
+        m_rightFingerRest.clear();
         if (m_root)
         {
             sofa::simulation::node::unload(m_root);
@@ -443,6 +684,43 @@ private:
             return nullptr;
         }
         return m_root->getTreeObject<sofa::core::behavior::BaseMechanicalState>();
+    }
+
+    sofa::core::behavior::BaseMechanicalState* namedMechanicalState(const char* name)
+    {
+        if (!m_root || !name)
+        {
+            return nullptr;
+        }
+
+        const auto states = m_root->getTreeObjects<sofa::core::behavior::BaseMechanicalState>();
+        for (auto* state : states)
+        {
+            if (state && state->getName() == name)
+            {
+                return state;
+            }
+        }
+        return nullptr;
+    }
+
+    sofa::core::behavior::BaseMechanicalState* softBodyMechanicalState()
+    {
+        if (!m_root)
+        {
+            return nullptr;
+        }
+        if (auto* fem = m_root->getTreeNode("FEM"))
+        {
+            if (auto* object = fem->getObject("state"))
+            {
+                if (auto* state = dynamic_cast<sofa::core::behavior::BaseMechanicalState*>(object))
+                {
+                    return state;
+                }
+            }
+        }
+        return mechanicalState();
     }
 
     sofa::core::topology::BaseMeshTopology* meshTopology()
@@ -483,6 +761,56 @@ private:
         return dynamic_cast<sofa::component::collision::geometry::SphereCollisionModel<sofa::defaulttype::Vec3Types>*>(object);
     }
 
+    sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Vec3Types>* gripperFingerMechanicalObject(
+        const char* childName)
+    {
+        auto* parent = contactProxyNode();
+        if (!parent)
+        {
+            return nullptr;
+        }
+        auto* fingerNode = parent->getChild(childName);
+        if (!fingerNode)
+        {
+            return nullptr;
+        }
+        auto* object = fingerNode->getObject("state");
+        return dynamic_cast<sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Vec3Types>*>(object);
+    }
+
+    static void captureFingerRest(
+        sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Vec3Types>* mo,
+        std::vector<std::array<double, 3>>& out)
+    {
+        const auto n = mo->getSize();
+        out.resize(static_cast<size_t>(n));
+        for (sofa::Index i = 0; i < n; ++i)
+        {
+            out[static_cast<size_t>(i)] = { mo->getPX(i), mo->getPY(i), mo->getPZ(i) };
+        }
+    }
+
+    static void applyRigidTransformToMechanical(
+        sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Vec3Types>* mo,
+        const std::vector<std::array<double, 3>>& rest,
+        const double* pose7)
+    {
+        double rotation[9];
+        quatToRotation9(pose7[3], pose7[4], pose7[5], pose7[6], rotation);
+        const double tx = pose7[0];
+        const double ty = pose7[1];
+        const double tz = pose7[2];
+        for (size_t i = 0; i < rest.size(); ++i)
+        {
+            double wx = 0.0;
+            double wy = 0.0;
+            double wz = 0.0;
+            transformRestPoint(rest[i][0], rest[i][1], rest[i][2], rotation, tx, ty, tz, wx, wy, wz);
+            sofa::type::vector<double> pos { wx, wy, wz };
+            mo->forcePointPosition(static_cast<sofa::Index>(i), pos);
+        }
+    }
+
     bool syncContactProxySceneObject()
     {
         auto* mechanicalObject = contactProxyMechanicalObject();
@@ -493,7 +821,7 @@ private:
             return true;
         }
 
-        const auto proxyPointCount = mechanicalObject->vSize(nullptr, sofa::core::vec_id::read_access::position) / 3;
+        const auto proxyPointCount = mechanicalObject->getSize();
         if (static_cast<sofa::Size>(m_contactProxies.size()) > proxyPointCount)
         {
             m_lastError = "ContactProxy/proxyState does not contain enough points for requested proxies.";
@@ -522,13 +850,19 @@ private:
     ContactFeedback computeContactFeedback()
     {
         ContactFeedback feedback;
-        auto* state = mechanicalState();
+        if (!m_leftFingerRest.empty() && gripperFingerMechanicalObject("LeftFinger")
+            && gripperFingerMechanicalObject("RightFinger"))
+        {
+            return computeContactFeedbackGripperMesh();
+        }
+
+        auto* state = softBodyMechanicalState();
         if (!state)
         {
             return feedback;
         }
 
-        const auto pointCount = state->vSize(nullptr, sofa::core::vec_id::read_access::position) / 3;
+        const auto pointCount = state->getSize();
         double closestDistanceSq = std::numeric_limits<double>::max();
         for (sofa::Index index = 0; index < pointCount; ++index)
         {
@@ -557,6 +891,70 @@ private:
                     ++feedback.count;
                     feedback.maxPenetration = std::max(feedback.maxPenetration, penetration);
                 }
+            }
+        }
+
+        feedback.forceNorm = feedback.maxPenetration * m_contactProxy.stiffness;
+        return feedback;
+    }
+
+    ContactFeedback computeContactFeedbackGripperMesh()
+    {
+        ContactFeedback feedback;
+        auto* femState = softBodyMechanicalState();
+        auto* left = gripperFingerMechanicalObject("LeftFinger");
+        auto* right = gripperFingerMechanicalObject("RightFinger");
+        if (!femState || !left || !right)
+        {
+            return feedback;
+        }
+
+        std::vector<std::array<double, 3>> gripperPoints;
+        const auto appendPoints =
+            [&gripperPoints](sofa::component::statecontainer::MechanicalObject<sofa::defaulttype::Vec3Types>* mo) {
+                const auto n = mo->getSize();
+                for (sofa::Index i = 0; i < n; ++i)
+                {
+                    gripperPoints.push_back({ mo->getPX(i), mo->getPY(i), mo->getPZ(i) });
+                }
+            };
+        appendPoints(left);
+        appendPoints(right);
+        if (gripperPoints.empty())
+        {
+            return feedback;
+        }
+
+        const double threshold = m_contactProxy.radius;
+        const auto pointCount = femState->getSize();
+        double closestDistanceSq = std::numeric_limits<double>::max();
+        for (sofa::Index index = 0; index < pointCount; ++index)
+        {
+            const double px = femState->getPX(index);
+            const double py = femState->getPY(index);
+            const double pz = femState->getPZ(index);
+            double minDistSq = std::numeric_limits<double>::max();
+            for (const auto& g : gripperPoints)
+            {
+                const double dx = px - g[0];
+                const double dy = py - g[1];
+                const double dz = pz - g[2];
+                minDistSq = std::min(minDistSq, dx * dx + dy * dy + dz * dz);
+            }
+            const double distance = std::sqrt(minDistSq);
+            if (minDistSq < closestDistanceSq)
+            {
+                closestDistanceSq = minDistSq;
+                feedback.closestX = px;
+                feedback.closestY = py;
+                feedback.closestZ = pz;
+            }
+            const double penetration = threshold - distance;
+            if (penetration > 0.0)
+            {
+                feedback.active = 1;
+                ++feedback.count;
+                feedback.maxPenetration = std::max(feedback.maxPenetration, penetration);
             }
         }
 
@@ -607,6 +1005,8 @@ private:
     std::vector<ContactProxy> m_contactProxies;
     const std::vector<ContactProxy> m_singleContactProxyView { m_contactProxy };
     ContactFeedback m_lastContactFeedback;
+    std::vector<std::array<double, 3>> m_leftFingerRest;
+    std::vector<std::array<double, 3>> m_rightFingerRest;
     bool m_initialized { false };
 };
 
@@ -734,6 +1134,43 @@ SOFA_BRIDGE_API int sofa_bridge_set_mechanical_position(
     return asBridge(handle)->setMechanicalPosition(index, x, y, z) ? 1 : 0;
 }
 
+SOFA_BRIDGE_API int sofa_bridge_set_mechanical_pose(
+    SofaBridgeHandle handle,
+    int index,
+    double x,
+    double y,
+    double z,
+    double qw,
+    double qx,
+    double qy,
+    double qz)
+{
+    if (!handle)
+    {
+        return 0;
+    }
+    return asBridge(handle)->setMechanicalPose(index, x, y, z, qw, qx, qy, qz) ? 1 : 0;
+}
+
+SOFA_BRIDGE_API int sofa_bridge_set_named_mechanical_pose(
+    SofaBridgeHandle handle,
+    const char* state_name,
+    int index,
+    double x,
+    double y,
+    double z,
+    double qw,
+    double qx,
+    double qy,
+    double qz)
+{
+    if (!handle || !state_name)
+    {
+        return 0;
+    }
+    return asBridge(handle)->setNamedMechanicalPose(state_name, index, x, y, z, qw, qx, qy, qz) ? 1 : 0;
+}
+
 SOFA_BRIDGE_API int sofa_bridge_set_mechanical_positions(
     SofaBridgeHandle handle,
     const int* indices,
@@ -757,6 +1194,23 @@ SOFA_BRIDGE_API int sofa_bridge_get_mechanical_positions(
         return 0;
     }
     return asBridge(handle)->mechanicalPositions(positions, double_capacity);
+}
+
+SOFA_BRIDGE_API int sofa_bridge_get_curve_point_count(SofaBridgeHandle handle)
+{
+    return handle ? asBridge(handle)->curvePointCount() : 0;
+}
+
+SOFA_BRIDGE_API int sofa_bridge_get_curve_points(
+    SofaBridgeHandle handle,
+    double* positions,
+    int double_capacity)
+{
+    if (!handle || !positions || double_capacity <= 0)
+    {
+        return 0;
+    }
+    return asBridge(handle)->curvePoints(positions, double_capacity);
 }
 
 SOFA_BRIDGE_API int sofa_bridge_get_surface_triangle_count(SofaBridgeHandle handle)
@@ -822,6 +1276,20 @@ SOFA_BRIDGE_API int sofa_bridge_set_contact_proxies(
         return 0;
     }
     return asBridge(handle)->setContactProxies(positions, count, radius, stiffness) ? 1 : 0;
+}
+
+SOFA_BRIDGE_API int sofa_bridge_set_contact_proxy_poses(
+    SofaBridgeHandle handle,
+    const double* pose7,
+    int count,
+    double probe_radius,
+    double stiffness)
+{
+    if (!handle || !pose7 || count != 2)
+    {
+        return 0;
+    }
+    return asBridge(handle)->setContactProxyPoses(pose7, count, probe_radius, stiffness) ? 1 : 0;
 }
 
 SOFA_BRIDGE_API int sofa_bridge_get_contact_proxy(
